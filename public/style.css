@@ -304,3 +304,9 @@ button {
     margin-top: 0;
     margin-bottom: 15px;
 }
+/* Keep the incoming dashboard accent treatment for highlights without
+   overriding readable text throughout the light green dashboard. */
+#dashboard .eyebrow,
+#dashboard .dream-summary strong {
+    color: var(--orange-accent);
+}
