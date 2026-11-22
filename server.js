@@ -8,6 +8,7 @@ const path = require('path');
 const app = express();
 const file = path.join(__dirname, 'data', 'transactions.json');
 const usersFile = path.join(__dirname, 'data', 'users.json');
+const savingsFile = path.join(__dirname, 'data', 'savingoal.json');
 
 app.use(express.json());
 app.use(session({
@@ -35,6 +36,109 @@ function readUsers() {
 
 function saveUsers(users) {
   fs.writeFileSync(usersFile, JSON.stringify(users, null, 2));
+}
+function readSavings() {
+  const data = JSON.parse(fs.readFileSync(savingsFile, 'utf8'));
+  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+}
+
+function saveSavings(data) {
+  fs.writeFileSync(savingsFile, JSON.stringify(data, null, 2));
+}
+
+function getUserSavings(userId) {
+  const savings = readSavings()[userId];
+
+  return {
+    dreams: Array.isArray(savings?.dreams) ? savings.dreams : [],
+    savingsPercentage: Number.isFinite(Number(savings?.savingsPercentage))
+      ? Number(savings.savingsPercentage)
+      : 20
+  };
+}
+
+function saveUserSavings(userId, userSavings) {
+  const savings = readSavings();
+  savings[userId] = userSavings;
+  saveSavings(savings);
+}
+
+function calculateSavings(req, userSavings) {
+  const month = new Date().toISOString().slice(0, 7);
+  const userTransactions = read().filter(
+    (item) => item.username === req.session.username
+  );
+  const incomeTransactions = userTransactions.filter(
+    (item) => item.type === 'income' && Number.isFinite(Number(item.amount)) && Number(item.amount) > 0
+  );
+  const totalIncome = incomeTransactions.reduce(
+    (sum, item) => sum + Number(item.amount),
+    0
+  );
+  const monthlyIncome = incomeTransactions
+    .filter((item) => typeof item.date === 'string' && item.date.startsWith(month))
+    .reduce((sum, item) => sum + Number(item.amount), 0);
+  const totalCost = userSavings.dreams.reduce(
+    (sum, dream) => sum + Number(dream.cost),
+    0
+  );
+  const savingsPercentage = userSavings.savingsPercentage;
+  const totalSaved = totalIncome * savingsPercentage / 100;
+  const monthlySavings = monthlyIncome * savingsPercentage / 100;
+  const progress = totalCost > 0
+    ? Math.min((totalSaved / totalCost) * 100, 100)
+    : 0;
+
+  return {
+    dreams: userSavings.dreams,
+    savingsPercentage,
+    totalCost,
+    totalSaved,
+    monthlySavings,
+    remaining: Math.max(totalCost - totalSaved, 0),
+    progress
+  };
+}
+
+function validateTransaction(body = {}) {
+  const { type, amount, description, category, date } = body;
+
+  if (
+    !['income', 'expense'].includes(type) ||
+    !Number.isFinite(Number(amount)) ||
+    Number(amount) <= 0 ||
+    !description?.trim() ||
+    !category?.trim() ||
+    !date
+  ) {
+    return null;
+  }
+
+  return {
+    type,
+    amount: Number(amount),
+    description: description.trim(),
+    category: category.trim(),
+    date
+  };
+}
+
+function validateDream(body = {}) {
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const cost = Number(body.cost);
+
+  if (!name || name.length > 80 || !Number.isFinite(cost) || cost <= 0) {
+    return null;
+  }
+
+  return { name, cost };
+}
+
+function validateSavingsPercentage(value) {
+  const percentage = Number(value);
+  return Number.isFinite(percentage) && percentage >= 0 && percentage <= 100
+    ? percentage
+    : null;
 }
 function requireAuth(req, res, next) {
   if (!req.session.userId) {
@@ -219,11 +323,17 @@ app.get('/api/transactions', requireAuth, (req, res) => {
 
 app.post('/api/transactions', requireAuth, (req, res) => {
   const transactions = read();
+  const transaction = validateTransaction(req.body);
+
+  if (!transaction) {
+    return res.status(400).json({ error: 'Please enter valid transaction details.' });
+  }
+
   const item = {
-  ...req.body,
-  id: require('crypto').randomUUID(),
-  username: req.session.username
-};
+    ...transaction,
+    id: require('crypto').randomUUID(),
+    username: req.session.username
+  };
   transactions.push(item);
   save(transactions);
   res.json(item);
@@ -242,26 +352,15 @@ app.put('/api/transactions/:id', requireAuth, (req, res) => {
     return res.status(404).json({ error: 'Transaction not found.' });
   }
 
-  const { type, amount, description, category, date } = req.body;
+  const transaction = validateTransaction(req.body);
 
-  if (
-    !['income', 'expense'].includes(type) ||
-    !Number.isFinite(Number(amount)) ||
-    Number(amount) <= 0 ||
-    !description?.trim() ||
-    !category?.trim() ||
-    !date
-  ) {
+  if (!transaction) {
     return res.status(400).json({ error: 'Please enter valid transaction details.' });
   }
 
   transactions[index] = {
     ...transactions[index],
-    type,
-    amount: Number(amount),
-    description: description.trim(),
-    category: category.trim(),
-    date
+    ...transaction
   };
 
   save(transactions);
@@ -292,6 +391,56 @@ app.get('/api/summary', requireAuth, (req, res) => {
   const income = items.filter((item) => item.type === 'income').reduce((sum, item) => sum + Number(item.amount), 0);
   const expenses = items.filter((item) => item.type === 'expense').reduce((sum, item) => sum + Number(item.amount), 0);
   res.json({ income, expenses, net: income - expenses });
+});
+
+app.get('/api/dreams', requireAuth, (req, res) => {
+  const userSavings = getUserSavings(req.session.userId);
+  res.json(calculateSavings(req, userSavings));
+});
+
+app.post('/api/dreams', requireAuth, (req, res) => {
+  const dream = validateDream(req.body);
+
+  if (!dream) {
+    return res.status(400).json({ error: 'Please enter a dream name and a positive cost.' });
+  }
+
+  const userSavings = getUserSavings(req.session.userId);
+  userSavings.dreams.push({
+    ...dream,
+    id: require('crypto').randomUUID()
+  });
+  saveUserSavings(req.session.userId, userSavings);
+
+  res.status(201).json(calculateSavings(req, userSavings));
+});
+
+app.delete('/api/dreams/:id', requireAuth, (req, res) => {
+  const userSavings = getUserSavings(req.session.userId);
+  const dreamIndex = userSavings.dreams.findIndex((dream) => dream.id === req.params.id);
+
+  if (dreamIndex === -1) {
+    return res.status(404).json({ error: 'Dream not found.' });
+  }
+
+  userSavings.dreams.splice(dreamIndex, 1);
+  saveUserSavings(req.session.userId, userSavings);
+
+  res.json(calculateSavings(req, userSavings));
+});
+
+app.put('/api/dreams/settings', requireAuth, (req, res) => {
+  const savingsPercentage = validateSavingsPercentage(req.body.savingsPercentage);
+
+  if (savingsPercentage === null) {
+    return res.status(400).json({ error: 'Savings percentage must be between 0 and 100.' });
+  }
+
+  const userSavings = getUserSavings(req.session.userId);
+  userSavings.savingsPercentage = savingsPercentage;
+  saveUserSavings(req.session.userId, userSavings);
+
+  res.json(calculateSavings(req, userSavings));
 });
 //Startup for the webpage
 //taken straight from github repo in README

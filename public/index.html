@@ -89,17 +89,31 @@
 
 </div>
 
-      <section class="box">
-        <h3>My savings goal</h3>
-        <form id="goal-form">
-        <label>What are you saving for? <input id="goal-name" maxlength="50" required></label>
-        <label>How much does it cost? <input id="goal-target" type="number" min="0.01" step="0.01" required></label>
-        <label>Percent of income to save each month <input id="goal-percent" type="number" min="1" max="100" value="20" required></label>
-        <button type="submit">Save goal</button>
+      <section class="box dreams-section">
+        <h3>Dreams</h3>
+        <p>Add the things you are saving for. They all count toward one combined savings goal.</p>
+        <form id="dream-form">
+          <label>Dream name <input id="dream-name" maxlength="80" required></label>
+          <label>Estimated cost <input id="dream-cost" type="number" min="0.01" step="0.01" required></label>
+          <button type="submit">Add dream</button>
         </form>
-        <p id="goal-progress-text">Set a goal to see your progress.</p>
-        <div class="bar"><div id="progress-bar"></div></div>
-        <p id="goal-message" class="message"></p>
+        <p id="dream-message" class="message"></p>
+        <div id="dream-list" class="dream-list"></div>
+
+        <div class="savings-settings">
+          <label>Percentage of income to save <input id="savings-percentage" type="number" min="0" max="100" step="0.01" value="20" required></label>
+          <button id="save-savings-settings" type="button">Save percentage</button>
+        </div>
+        <p id="savings-message" class="message"></p>
+
+        <div class="dream-summary">
+          <div><span>Total dream cost</span><strong id="dream-total-cost">$0.00</strong></div>
+          <div><span>Total saved</span><strong id="dream-total-saved">$0.00</strong></div>
+          <div><span>Remaining</span><strong id="dream-remaining">$0.00</strong></div>
+          <div><span>Overall progress</span><strong id="dream-progress-percent">0.0%</strong></div>
+        </div>
+        <p id="dream-progress-text">Add a dream to see your combined progress.</p>
+        <div class="bar" aria-label="Combined dreams savings progress"><div id="progress-bar"></div></div>
       </section>
 <!-- Takes new transactions and files in data-->
       <section class="box">
