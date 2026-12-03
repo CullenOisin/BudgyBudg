@@ -1,9 +1,10 @@
-//Load up libraries
+// Load up libraries
 const express = require('express');
 const session = require('express-session');
 const fs = require('fs');
 const bcrypt = require('bcrypt');
 const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
 const file = path.join(__dirname, 'data', 'transactions.json');
@@ -14,7 +15,22 @@ const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET) {
   throw new Error('SESSION_SECRET environment variable is required.');
 }
-pp.use(express.json());
+
+// Make sure the data folder and files exist (e.g. on a fresh deploy)
+function ensureFile(filePath, initialContent) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  if (!fs.existsSync(filePath)) {
+    fs.writeFileSync(filePath, initialContent);
+  }
+}
+ensureFile(file, '[]');
+ensureFile(usersFile, '[]');
+ensureFile(savingsFile, '{}');
+
+// Render (and most hosts) sit behind a proxy that terminates HTTPS
+app.set('trust proxy', 1);
+
+app.use(express.json());
 
 app.use(session({
   secret: SESSION_SECRET,
@@ -23,30 +39,31 @@ app.use(session({
   cookie: {
     httpOnly: true,
     sameSite: 'lax',
-    secure: false
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 1000 * 60 * 60 * 2 // 2 hours
   }
 }));
 
-app.use(express.static('public'));
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Reads all the saved transactions
 function read() {
-  return JSON.parse(fs.readFileSync(file));
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
-//Saves transactions to the data file
+
+// Saves transactions to the data file
 function save(data) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
 }
-function readUsers() {
- if (!fs.existsSync(usersFile)) {
-    fs.writeFileSync(usersFile, '[]');
-  }
 
+function readUsers() {
   return JSON.parse(fs.readFileSync(usersFile, 'utf8'));
 }
+
 function saveUsers(users) {
   fs.writeFileSync(usersFile, JSON.stringify(users, null, 2));
 }
+
 function readSavings() {
   const data = JSON.parse(fs.readFileSync(savingsFile, 'utf8'));
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
@@ -79,7 +96,10 @@ function calculateSavings(req, userSavings) {
     (item) => item.username === req.session.username
   );
   const incomeTransactions = userTransactions.filter(
-    (item) => item.type === 'income' && Number.isFinite(Number(item.amount)) && Number(item.amount) > 0
+    (item) =>
+      item.type === 'income' &&
+      Number.isFinite(Number(item.amount)) &&
+      Number(item.amount) > 0
   );
   const totalIncome = incomeTransactions.reduce(
     (sum, item) => sum + Number(item.amount),
@@ -93,11 +113,10 @@ function calculateSavings(req, userSavings) {
     0
   );
   const savingsPercentage = userSavings.savingsPercentage;
-  const totalSaved = totalIncome * savingsPercentage / 100;
-  const monthlySavings = monthlyIncome * savingsPercentage / 100;
-  const progress = totalCost > 0
-    ? Math.min((totalSaved / totalCost) * 100, 100)
-    : 0;
+  const totalSaved = (totalIncome * savingsPercentage) / 100;
+  const monthlySavings = (monthlyIncome * savingsPercentage) / 100;
+  const progress =
+    totalCost > 0 ? Math.min((totalSaved / totalCost) * 100, 100) : 0;
 
   return {
     dreams: userSavings.dreams,
@@ -110,16 +129,32 @@ function calculateSavings(req, userSavings) {
   };
 }
 
+// Strict check: YYYY-MM-DD and a real calendar date (rejects 2026-02-31)
+function isValidDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(value);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
 function validateTransaction(body = {}) {
-  const { type, amount, description, category, date } = body;
+  const { type, amount, description, category, date } = body || {};
 
   if (
     !['income', 'expense'].includes(type) ||
     !Number.isFinite(Number(amount)) ||
     Number(amount) <= 0 ||
-    !description?.trim() ||
-    !category?.trim() ||
-    !date
+    typeof description !== 'string' ||
+    !description.trim() ||
+    description.trim().length > 200 ||
+    typeof category !== 'string' ||
+    !category.trim() ||
+    category.trim().length > 50 ||
+    !isValidDate(date)
   ) {
     return null;
   }
@@ -134,8 +169,8 @@ function validateTransaction(body = {}) {
 }
 
 function validateDream(body = {}) {
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const cost = Number(body.cost);
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  const cost = Number(body?.cost);
 
   if (!name || name.length > 80 || !Number.isFinite(cost) || cost <= 0) {
     return null;
@@ -150,6 +185,7 @@ function validateSavingsPercentage(value) {
     ? percentage
     : null;
 }
+
 function requireAuth(req, res, next) {
   if (!req.session.userId) {
     return res.status(401).json({
@@ -163,10 +199,15 @@ function requireAuth(req, res, next) {
 // Register a new user
 app.post('/api/register', async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
 
     // Validate input
-    if (!username || !password) {
+    if (
+      typeof username !== 'string' ||
+      typeof password !== 'string' ||
+      !username ||
+      !password
+    ) {
       return res.status(400).json({
         error: 'Username and password are required.'
       });
@@ -180,18 +221,16 @@ app.post('/api/register', async (req, res) => {
       });
     }
 
-    if (password.length < 8) {
+    if (password.length < 8 || password.length > 128) {
       return res.status(400).json({
-        error: 'Password must be at least 8 characters.'
+        error: 'Password must be between 8 and 128 characters.'
       });
     }
 
     // Check whether username already exists
     const users = readUsers();
 
-    const existingUser = users.find(
-      user => user.username === cleanUsername
-    );
+    const existingUser = users.find((user) => user.username === cleanUsername);
 
     if (existingUser) {
       return res.status(409).json({
@@ -203,7 +242,7 @@ app.post('/api/register', async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const newUser = {
-      id: require('crypto').randomUUID(),
+      id: crypto.randomUUID(),
       username: cleanUsername,
       password: hashedPassword
     };
@@ -234,7 +273,6 @@ app.post('/api/register', async (req, res) => {
         });
       });
     });
-
   } catch (error) {
     console.error(error);
     res.status(500).json({
@@ -243,24 +281,33 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-
 // Login an existing user
 app.post('/api/login', async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
 
-    if (!username || !password) {
+    if (
+      typeof username !== 'string' ||
+      typeof password !== 'string' ||
+      !username ||
+      !password
+    ) {
       return res.status(400).json({
         error: 'Username and password are required.'
+      });
+    }
+
+    // Avoid running bcrypt on absurdly long input
+    if (password.length > 128) {
+      return res.status(401).json({
+        error: 'Invalid username or password.'
       });
     }
 
     const cleanUsername = username.trim().toLowerCase();
     const users = readUsers();
 
-    const user = users.find(
-      user => user.username === cleanUsername
-    );
+    const user = users.find((u) => u.username === cleanUsername);
 
     if (!user) {
       return res.status(401).json({
@@ -268,10 +315,7 @@ app.post('/api/login', async (req, res) => {
       });
     }
 
-    const passwordMatches = await bcrypt.compare(
-      password,
-      user.password
-    );
+    const passwordMatches = await bcrypt.compare(password, user.password);
 
     if (!passwordMatches) {
       return res.status(401).json({
@@ -301,7 +345,6 @@ app.post('/api/login', async (req, res) => {
         });
       });
     });
-
   } catch (error) {
     console.error(error);
     res.status(500).json({
@@ -309,7 +352,8 @@ app.post('/api/login', async (req, res) => {
     });
   }
 });
-//Logout the user
+
+// Logout the user
 app.post('/api/logout', (req, res) => {
   req.session.destroy((err) => {
     if (err) {
@@ -322,8 +366,12 @@ app.post('/api/logout', (req, res) => {
     res.json({ message: 'Logged out successfully.' });
   });
 });
-//return user
+
+// Return the current user
 app.get('/api/me', (req, res) => {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: 'Not logged in.' });
+  }
   res.json({ username: req.session.username });
 });
 
@@ -336,12 +384,14 @@ app.post('/api/transactions', requireAuth, (req, res) => {
   const transaction = validateTransaction(req.body);
 
   if (!transaction) {
-    return res.status(400).json({ error: 'Please enter valid transaction details.' });
+    return res
+      .status(400)
+      .json({ error: 'Please enter valid transaction details.' });
   }
 
   const item = {
     ...transaction,
-    id: require('crypto').randomUUID(),
+    id: crypto.randomUUID(),
     username: req.session.username
   };
   transactions.push(item);
@@ -354,8 +404,7 @@ app.put('/api/transactions/:id', requireAuth, (req, res) => {
 
   const index = transactions.findIndex(
     (item) =>
-      item.id === req.params.id &&
-      item.username === req.session.username
+      item.id === req.params.id && item.username === req.session.username
   );
 
   if (index === -1) {
@@ -365,7 +414,9 @@ app.put('/api/transactions/:id', requireAuth, (req, res) => {
   const transaction = validateTransaction(req.body);
 
   if (!transaction) {
-    return res.status(400).json({ error: 'Please enter valid transaction details.' });
+    return res
+      .status(400)
+      .json({ error: 'Please enter valid transaction details.' });
   }
 
   transactions[index] = {
@@ -376,13 +427,13 @@ app.put('/api/transactions/:id', requireAuth, (req, res) => {
   save(transactions);
   res.json(transactions[index]);
 });
+
 app.delete('/api/transactions/:id', requireAuth, (req, res) => {
   const transactions = read();
 
   const index = transactions.findIndex(
     (item) =>
-      item.id === req.params.id &&
-      item.username === req.session.username
+      item.id === req.params.id && item.username === req.session.username
   );
 
   if (index === -1) {
@@ -397,9 +448,18 @@ app.delete('/api/transactions/:id', requireAuth, (req, res) => {
 
 app.get('/api/summary', requireAuth, (req, res) => {
   const month = new Date().toISOString().slice(0, 7);
-  const items = read().filter((item) => item.username === req.session.username && item.date.startsWith(month));
-  const income = items.filter((item) => item.type === 'income').reduce((sum, item) => sum + Number(item.amount), 0);
-  const expenses = items.filter((item) => item.type === 'expense').reduce((sum, item) => sum + Number(item.amount), 0);
+  const items = read().filter(
+    (item) =>
+      item.username === req.session.username &&
+      typeof item.date === 'string' &&
+      item.date.startsWith(month)
+  );
+  const income = items
+    .filter((item) => item.type === 'income')
+    .reduce((sum, item) => sum + Number(item.amount), 0);
+  const expenses = items
+    .filter((item) => item.type === 'expense')
+    .reduce((sum, item) => sum + Number(item.amount), 0);
   res.json({ income, expenses, net: income - expenses });
 });
 
@@ -412,13 +472,15 @@ app.post('/api/dreams', requireAuth, (req, res) => {
   const dream = validateDream(req.body);
 
   if (!dream) {
-    return res.status(400).json({ error: 'Please enter a dream name and a positive cost.' });
+    return res
+      .status(400)
+      .json({ error: 'Please enter a dream name and a positive cost.' });
   }
 
   const userSavings = getUserSavings(req.session.userId);
   userSavings.dreams.push({
     ...dream,
-    id: require('crypto').randomUUID()
+    id: crypto.randomUUID()
   });
   saveUserSavings(req.session.userId, userSavings);
 
@@ -427,7 +489,9 @@ app.post('/api/dreams', requireAuth, (req, res) => {
 
 app.delete('/api/dreams/:id', requireAuth, (req, res) => {
   const userSavings = getUserSavings(req.session.userId);
-  const dreamIndex = userSavings.dreams.findIndex((dream) => dream.id === req.params.id);
+  const dreamIndex = userSavings.dreams.findIndex(
+    (dream) => dream.id === req.params.id
+  );
 
   if (dreamIndex === -1) {
     return res.status(404).json({ error: 'Dream not found.' });
@@ -440,10 +504,14 @@ app.delete('/api/dreams/:id', requireAuth, (req, res) => {
 });
 
 app.put('/api/dreams/settings', requireAuth, (req, res) => {
-  const savingsPercentage = validateSavingsPercentage(req.body.savingsPercentage);
+  const savingsPercentage = validateSavingsPercentage(
+    req.body?.savingsPercentage
+  );
 
   if (savingsPercentage === null) {
-    return res.status(400).json({ error: 'Savings percentage must be between 0 and 100.' });
+    return res
+      .status(400)
+      .json({ error: 'Savings percentage must be between 0 and 100.' });
   }
 
   const userSavings = getUserSavings(req.session.userId);
@@ -452,12 +520,19 @@ app.put('/api/dreams/settings', requireAuth, (req, res) => {
 
   res.json(calculateSavings(req, userSavings));
 });
-//Startup for the webpage
-//taken straight from github repo in README
+
+// Catch malformed JSON bodies and other unexpected errors without crashing
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON in request body.' });
+  }
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong.' });
+});
+
+// Startup for the webpage
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`✅ Server is live at http://localhost:${PORT}`);
-  console.log(`ℹ️ Frontend: http://localhost:${PORT}`);
-   console.log(`ℹ️ Database: Local JSON file (No MongoDB needed!)`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server is live at http://localhost:${PORT}`);
 });
