@@ -9,10 +9,15 @@ const app = express();
 const file = path.join(__dirname, 'data', 'transactions.json');
 const usersFile = path.join(__dirname, 'data', 'users.json');
 const savingsFile = path.join(__dirname, 'data', 'savingoal.json');
+const SESSION_SECRET = process.env.SESSION_SECRET;
 
-app.use(express.json());
+if (!SESSION_SECRET) {
+  throw new Error('SESSION_SECRET environment variable is required.');
+}
+pp.use(express.json());
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'budgybudg-development-secret',
+  secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -21,8 +26,10 @@ app.use(session({
     secure: false
   }
 }));
+
 app.use(express.static('public'));
-//Reads all the saved transactions
+
+// Reads all the saved transactions
 function read() {
   return JSON.parse(fs.readFileSync(file));
 }
