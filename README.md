@@ -1,124 +1,122 @@
 # BudgyBudg 💰
 
-**A simple personal finance tracker that helps you manage your money and save for your dreams.**
+**A personal finance tracker for managing income, expenses, and savings goals.**
 
 🌐 **Live Demo:** https://budgybudg.onrender.com/
 
-## About the Project
+## About
 
-BudgyBudg is a web-based expense and income tracking application. It allows users to create an account, manage their transactions, monitor their monthly financial activity, and track their savings progress toward personal goals.
+BudgyBudg is a web application that helps users manage their personal finances. Users can create an account, record income and expenses, review their monthly financial summary, and set savings goals called **Dreams**.
 
-The application is designed to make personal finance management simple and accessible.
+The project was developed as a team web programming project using a JavaScript frontend and a Node.js/Express backend.
 
 ## Features
 
-### 1. User Authentication
-- Create a new account.
-- Log in and log out securely.
-- Passwords are hashed using bcrypt.
-- Session-based authentication.
-- User-specific financial data.
+### User Accounts and Authentication
+- Register a new account and log in or log out.
+- Passwords are hashed with bcrypt before being stored.
+- Authenticated sessions protect access to personal transactions and savings data.
+- User-specific data is returned by the application's protected API routes.
 
-### 2. Transaction Management
+### Transaction Management
 - Add income and expense transactions.
-- Edit existing transactions.
-- Delete transactions.
-- Assign descriptions, categories, amounts, and dates.
+- Edit and delete existing transactions.
+- Record an amount, description, category, and date.
 - Search transactions by description.
 - Filter transactions by category.
 
-### 3. Financial Dashboard
-- View total monthly income.
-- View total monthly expenses.
-- Monitor remaining monthly balance.
-- See a summary of financial activity.
+### Financial Dashboard
+- View the current month's income and expenses.
+- See the net balance calculated from monthly income minus expenses.
+- Review a summary of financial activity.
 
-### 4. Dreams Savings Feature
-- Add multiple dreams with individual names and estimated costs.
-- Combine all dreams into one overall savings goal.
-- Choose a percentage of income to save.
-- Automatically calculate savings based on recorded income transactions.
-- View total dream cost, total saved, remaining amount, and overall progress.
-- Track progress through a combined progress bar.
-- Save dreams and savings preferences separately for each user.
+### Dreams Savings
+- Create multiple savings goals, each with a name and target cost.
+- Set the percentage of income to allocate to savings.
+- Calculate savings from recorded income transactions.
+- Combine individual Dreams into an overall savings target.
+- View the total target, total saved, remaining amount, monthly savings, and overall progress.
+- Display progress with a progress bar.
+- Store each user's Dreams and savings preferences separately.
 
-## Technologies Used
+## Technologies
 
-**Frontend**
-- HTML5
-- CSS3
-- JavaScript
-
-**Backend**
-- Node.js
-- Express.js
-- REST API
-
-**Data Storage and Authentication**
-- JSON file-based storage
-- bcrypt for password hashing
-- express-session for session management
+| Area | Technologies |
+|---|---|
+| Frontend | HTML5, CSS3, JavaScript |
+| Backend | Node.js, Express.js |
+| API | Express REST endpoints |
+| Authentication | bcrypt, express-session |
+| Data storage | JSON files |
 
 ## Project Structure
 
 ```text
 BudgyBudg/
-│
 ├── data/
 │   ├── transactions.json
 │   ├── users.json
 │   └── savingoal.json
-│
 ├── public/
 │   ├── index.html
 │   ├── app.js
 │   └── style.css
-│
 ├── server.js
 ├── package.json
 └── README.md
 ```
 
+The server creates the `data` directory and the JSON data files if they do not already exist.
+
 ## Getting Started
 
-### Prerequisites
-- Node.js (version 20 or later)
+### Requirements
+- Node.js 20 or later
 - npm
 - Git
 
-### Installation
-
-1. Clone the repository:
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/CullenOisin/BudgyBudg.git
-```
-
-2. Navigate to the project directory:
-
-```bash
 cd BudgyBudg
 ```
 
-3. Install dependencies:
+### 2. Install dependencies
 
 ```bash
 npm install
 ```
 
-4. Start the application:
+### 3. Set the session secret
+
+The server requires a `SESSION_SECRET` environment variable to sign session cookies. Generate a secure value in the terminal:
+
+```bash
+openssl rand -hex 32
+```
+
+Copy the generated value and set it in your terminal:
+
+```bash
+export SESSION_SECRET="paste-your-generated-value-here"
+```
+
+You need to set this variable in each new terminal session before starting the server. For deployment, add `SESSION_SECRET` to the hosting provider's environment variables. Do not commit the secret to GitHub.
+
+### 4. Start the application
 
 ```bash
 npm start
 ```
 
-5. Open your browser:
+By default, the server listens on port **5000**. Open:
 
 ```text
 http://localhost:5000
 ```
 
-If port 5000 is already in use, you can use another port without changing the source code:
+If port 5000 is already in use, select another port:
 
 ```bash
 PORT=3000 npm start
@@ -128,26 +126,33 @@ Then open `http://localhost:3000`.
 
 ## Data Storage
 
-BudgyBudg uses local JSON files to store application data. No MongoDB installation is required.
+BudgyBudg stores application data in local JSON files:
 
-- `transactions.json` stores transaction records.
-- `users.json` stores registered user information and password hashes.
-- `savingoal.json` stores user-specific Dreams and savings preferences.
+- `users.json` stores usernames, user IDs, and bcrypt password hashes.
+- `transactions.json` stores income and expense records.
+- `savingoal.json` stores Dreams and savings percentage settings by user ID.
 
-These files may be created or populated as users interact with the application. They should not be used to store real sensitive financial information in a public repository.
+The application does not require a separate database server. These JSON files are intended for this project and demonstration. They are not a substitute for a production-grade database or secure financial-data infrastructure. Do not put real personal or financial information in a public repository.
 
-## Future Improvements
+## Security Notes
 
-Possible future enhancements include:
-- More detailed spending analytics.
-- Data visualization and financial reports.
-- Improved data storage and deployment security.
-- Additional budgeting and savings tools.
+- Passwords are hashed with bcrypt and are not stored as plain text.
+- Protected API routes check the authenticated session before returning or changing user data.
+- Transaction and Dreams inputs are validated on the server.
+- Session cookies use `httpOnly` and `sameSite` settings, and the `secure` option is enabled in production.
+- The session secret must be supplied through an environment variable and must not be committed to the repository.
+
+## Possible Future Improvements
+
+- Replace JSON file storage with a database.
+- Use a persistent production session store.
+- Add more detailed spending analytics and visual reports.
+- Expand budgeting tools and savings insights.
 
 ## Contributors
 
-- Sahar Hassanabadi
-- Oisin Cullen
+- **Sahar Hassanabadi**
+- **Oisin Cullen**
 
 ---
 
